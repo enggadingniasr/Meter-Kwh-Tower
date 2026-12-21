@@ -53,22 +53,22 @@ jobs:
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
-          "$BT/apksigner" sign --ks signing/meter-air.jks --ks-key-alias meterair \
-            --ks-pass pass:meterair2026 --key-pass pass:meterair2026 \
-            --out MeterAirTower.apk aligned.apk
-          "$BT/apksigner" verify --print-certs MeterAirTower.apk
+          "$BT/apksigner" sign --ks meter-kwh.jks --ks-key-alias meterkwh \
+            --ks-pass pass:qKYOrZib8ftPGXv7yC4U --key-pass pass:qKYOrZib8ftPGXv7yC4U \
+            --out MeterKwhTower.apk aligned.apk
+          "$BT/apksigner" verify --print-certs MeterKwhTower.apk
 
       - name: Simpan APK sebagai file unduhan
         uses: actions/upload-artifact@v4
         with:
-          name: MeterAirTower-apk
-          path: MeterAirTower.apk
+          name: MeterKwhTower-apk
+          path: MeterKwhTower.apk
 
       - name: Terbitkan di Releases (mudah diunduh dari HP)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete apk-terbaru --yes --cleanup-tag 2>/dev/null || true
-          gh release create apk-terbaru MeterAirTower.apk \
-            --title "Meter Air Tower (APK terbaru)" \
-            --notes "Unduh MeterAirTower.apk, lalu pasang di HP. Dibuat otomatis dari commit ${GITHUB_SHA::7}."
+          gh release delete apk-kwh-terbaru --yes --cleanup-tag 2>/dev/null || true
+          gh release create apk-kwh-terbaru MeterKwhTower.apk \
+            --title "Meter Kwh Tower (APK terbaru)" \
+            --notes "Unduh MeterKwhTower.apk, lalu pasang di HP. Dibuat otomatis dari commit ${GITHUB_SHA::7}."
