@@ -141,7 +141,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   <div class="wrap">
     <div class="brand">
       <div class="logo">M</div>
-      <div><h1>METER LISTRIK</h1><small>PENCATATAN · 5 TOWER</small></div>
+      <div><h1>METER LISTRIK</h1><small>PENCATATAN · 5 TOWER · V2</small></div>
     </div>
     <div class="pills" id="pills"></div>
   </div>
@@ -404,7 +404,7 @@ function renderUnits(){
   b.textContent=state.sending?'Mengirim...':(n?((settings.retry[t]?'Kirim ulang ':'Kirim ')+n+' data '+t+' ke sheet'+(settings.retry[t]?' (otomatis saat sinyal kembali)':'')):'Belum ada data untuk dikirim');
 }
 function openTower(t){
-  if(!navTower){try{history.pushState({v:'tower'},'');navTower=true;}catch(e){}}
+  if(!navTower)navTower=navPush('tower');
   state.tower=t;state.q='';$('#q').value='';
   $('#home').hidden=true;$('#tower').hidden=false;
   var tw=TOWERS.filter(function(x){return x.name===t;})[0];
@@ -420,7 +420,7 @@ function backHome(){
 /* ====== sheet / modal ====== */
 function openModal(html){
   $('#sheet').innerHTML=html;$('#scrim').hidden=false;
-  if(!navModal){try{history.pushState({v:'modal'},'');navModal=true;}catch(e){}}
+  if(!navModal)navModal=navPush('modal');
 }
 function closeModal(o){
   o=o||{};
@@ -575,6 +575,7 @@ function openSettings(){
     '<div class="f"><label>Jumlah unit per lantai</label><div class="towers-set">'+
     TOWERS.filter(function(t){return !UNIT_DATA[t.name];}).map(function(t){var i=TOWERS.indexOf(t);return '<div class="f" style="margin:0"><label for="sU'+i+'" style="text-transform:none;letter-spacing:0">'+t.name+'</label><input id="sU'+i+'" type="number" inputmode="numeric" min="1" max="40" value="'+upf(t.name)+'"></div>';}).join('')+
     '</div><span class="hint">Nomor unit dibuat otomatis: lantai 12 unit 3 menjadi 1203, lantai GF unit 3 menjadi GF03.</span></div>'+
+    '<p class="hint">Versi 2 · tombol back: '+navMode+'</p>'+
     '<div class="acts"><button type="submit" class="btn primary">Simpan</button><button type="button" class="btn" data-act="ping">Tes koneksi</button>'+
     '<button type="button" class="btn full" data-act="closeModal">Tutup</button></div></form>');
 }
@@ -652,6 +653,29 @@ document.addEventListener('submit',function(ev){
 });
 window.addEventListener('online',function(){state.online=true;renderPills();ping(false);setTimeout(runRetry,1500);});
 /* tombol back HP: tutup panel, lalu kembali dari tower ke ringkasan */
+var navMode='belum dicoba';
+function navPush(v){
+  try{history.pushState({v:v},'');if(navMode.indexOf('native')<0)navMode='riwayat';return true;}catch(e){}
+  try{location.hash='#'+v;if(navMode.indexOf('native')<0)navMode='hash';return true;}catch(e){}
+  navMode='tidak didukung';return false;
+}
+function handleBack(){
+  if(modal){closeModal();return true;}
+  if(state.tower){backHome();return true;}
+  return false;
+}
+try{history.replaceState({v:'home'},'');navMode='riwayat siap';}catch(e){navMode='riwayat diblokir';}
+/* pembungkus APK yang mengatur tombol back sendiri (Cordova / Capacitor) */
+document.addEventListener('backbutton',function(){
+  if(!handleBack()){try{navigator.app.exitApp();}catch(e){}}
+},false);
+try{
+  var capApp=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
+  if(capApp&&capApp.addListener){
+    navMode='native (Capacitor)';
+    capApp.addListener('backButton',function(){if(!handleBack()){try{capApp.exitApp();}catch(e){}}});
+  }
+}catch(e){}
 window.addEventListener('popstate',function(){
   if(ignorePops>0){ignorePops--;return;}
   if(modal){navModal=false;closeModal({pop:true});return;}
