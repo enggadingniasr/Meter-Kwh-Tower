@@ -1,8 +1,8 @@
 {
-	"appId": "com.meterlistrik.tower",
-	"appName": "Meter Listrik Tower",
-	"webDir": "www",
-	"android": {
-		"adjustMarginsForEdgeToEdge": "auto"
-	}
+  "appId": "com.meterkwh.tower",
+  "appName": "Meter Kwh Tower",
+  "webDir": "www",
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
 }
