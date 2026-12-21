@@ -1,0 +1,8 @@
+{
+	"appId": "com.meterlistrik.tower",
+	"appName": "Meter Listrik Tower",
+	"webDir": "www",
+	"android": {
+		"adjustMarginsForEdgeToEdge": "auto"
+	}
+}
