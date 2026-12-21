@@ -594,6 +594,48 @@ renderHome();
 ping(false);
 })();
 </script>
+<style>
+/* Papan ketik: panel isian naik di atas papan ketik */
+.scrim{padding-bottom:var(--kb,0px);transition:padding-bottom .15s ease}
+.sheet{max-height:min(92vh,calc(100vh - var(--kb,0px) - 8px))}
+</style>
+<script>
+(function(){
+  var root=document.documentElement, baseH=window.innerHeight, tm=null;
+  var touch=('ontouchstart' in window)||(navigator.maxTouchPoints>0);
+  function setKb(px){root.style.setProperty('--kb',Math.max(0,Math.round(px))+'px');}
+  function needsKb(el){
+    if(!el)return false;
+    if(el.tagName==='TEXTAREA')return true;
+    if(el.tagName!=='INPUT')return false;
+    return ['','text','search','number','tel','email','url','password'].indexOf(el.type||'')>=0;
+  }
+  function reported(){var v=window.visualViewport;return v?Math.max(0,window.innerHeight-v.height-v.offsetTop):0;}
+  function resized(){return baseH-window.innerHeight>80;}
+  function reveal(){
+    var el=document.activeElement;
+    if(needsKb(el)&&el.scrollIntoView){try{el.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){el.scrollIntoView();}}
+  }
+  function apply(){
+    clearTimeout(tm);
+    if(!needsKb(document.activeElement)){setKb(0);return;}
+    var r=reported();
+    if(r>80)setKb(r);                                   /* browser melaporkan tinggi papan ketik */
+    else if(resized())setKb(0);                         /* layar sudah menyesuaikan sendiri */
+    else if(touch){                                     /* papan ketik menimpa layar: perkiraan tinggi */
+      var el=document.activeElement,num=(el.getAttribute('inputmode')||'')==='decimal'||el.type==='number'||el.type==='tel';
+      setKb(window.innerHeight*(num?0.31:0.4));
+    }
+    else setKb(0);
+    tm=setTimeout(reveal,180);
+  }
+  document.addEventListener('focusin',function(e){if(needsKb(e.target)){setTimeout(apply,60);setTimeout(apply,400);}});
+  document.addEventListener('focusout',function(){setTimeout(function(){if(!needsKb(document.activeElement))setKb(0);},150);});
+  window.addEventListener('resize',function(){setTimeout(apply,80);});
+  if(window.visualViewport)window.visualViewport.addEventListener('resize',function(){setTimeout(apply,80);});
+  window.addEventListener('orientationchange',function(){setTimeout(function(){baseH=window.innerHeight;apply();},450);});
+})();
+</script>
 </body>
 </html>
 
