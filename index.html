@@ -247,7 +247,8 @@ var KEY='meterlistrik.v1', settings, entries;
 (function(){
   var s={};
   try{ s=JSON.parse(localStorage.getItem(KEY))||{}; }catch(e){}
-  settings=Object.assign({url:DEFAULT_SCRIPT_URL,petugas:'',upf:{}},s.settings||{});
+  settings=Object.assign({url:DEFAULT_SCRIPT_URL,petugas:'',upf:{},retry:{}},s.settings||{});
+  if(!settings.retry||typeof settings.retry!=='object')settings.retry={};
   if(!settings.url) settings.url=DEFAULT_SCRIPT_URL;
   entries=Array.isArray(s.entries)?s.entries:[];
 })();
@@ -263,6 +264,7 @@ var state={filter:'Semua',tower:null,q:'',sheet:'unknown',online:navigator.onLin
 var latest={}; // tower -> {key:{meter,ts}}
 var modal=null; // {type:'unit'|'settings'|'csv', ...}
 var clockTimer=null;
+var navModal=false, navTower=false, ignorePops=0;
 
 function upf(t){var n=parseInt(settings.upf[t],10);return n>=1&&n<=40?n:8;}
 function unitLabel(floor,n){return (floor==='GF'?'GF':floor)+pad(n);}
@@ -273,7 +275,7 @@ function unitsOf(t,floor){
 }
 function totalUnits(t){return floorsOf(t).reduce(function(s,f){return s+unitsOf(t,f).length;},0);}
 function todayKey(){return stamp(new Date()).slice(0,10);}
-function toast(msg){var t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(function(){t.hidden=true;},3200);}
+function toast(msg){var t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(function(){t.hidden=true;},Math.max(3200,msg.length*65));}
 
 /* ====== header ====== */
 function renderPills(){
@@ -281,8 +283,10 @@ function renderPills(){
   var total=entries.filter(function(e){return e.status==='sent'&&e.sentAt&&e.sentAt.slice(0,10)===today;}).length;
   var live=state.online?'<span class="pill ok"><i></i>Live</span>':'<span class="pill bad"><i></i>Offline</span>';
   var sh={ok:['ok','Sheet OK'],err:['bad','Sheet error'],unknown:['warn',settings.url?'Sheet ?':'Sheet belum diatur']}[state.sheet];
+  var rq=retryList().length;
+  var rqp=rq?'<span class="pill warn"><i></i>Menunggu kirim ulang '+rq+'</span>':'';
   $('#pills').innerHTML=live+
-    '<span class="pill '+sh[0]+'"><i></i>'+sh[1]+'</span>'+
+    '<span class="pill '+sh[0]+'"><i></i>'+sh[1]+'</span>'+rqp+
     '<button class="pill" data-act="settings">Pengaturan</button>'+
     '<button class="pill" data-act="csv">CSV</button>'+
     '<span class="pill total num">'+total+' terkirim hari ini</span>';
@@ -397,20 +401,38 @@ function renderUnits(){
   $('#tvDraft').textContent=n+' draft';$('#tvDraft').style.visibility=n?'visible':'hidden';
   var b=$('#sendBtn');
   b.disabled=!n||state.sending;
-  b.textContent=state.sending?'Mengirim...':(n?'Kirim '+n+' data '+t+' ke sheet':'Belum ada data untuk dikirim');
+  b.textContent=state.sending?'Mengirim...':(n?((settings.retry[t]?'Kirim ulang ':'Kirim ')+n+' data '+t+' ke sheet'+(settings.retry[t]?' (otomatis saat sinyal kembali)':'')):'Belum ada data untuk dikirim');
 }
 function openTower(t){
+  if(!navTower){try{history.pushState({v:'tower'},'');navTower=true;}catch(e){}}
   state.tower=t;state.q='';$('#q').value='';
   $('#home').hidden=true;$('#tower').hidden=false;
   var tw=TOWERS.filter(function(x){return x.name===t;})[0];
   $('#tvName').textContent=t;$('#tvName').style.color=tw.color;
   renderPeriod();window.scrollTo(0,0);renderUnits();fetchLatest(t);
 }
-function backHome(){state.tower=null;$('#tower').hidden=true;$('#home').hidden=false;renderHome();window.scrollTo(0,0);}
+function showHome(){state.tower=null;$('#tower').hidden=true;$('#home').hidden=false;renderHome();window.scrollTo(0,0);}
+function backHome(){
+  if(navTower){navTower=false;try{history.back();return;}catch(e){}}
+  showHome();
+}
 
 /* ====== sheet / modal ====== */
-function openModal(html){$('#sheet').innerHTML=html;$('#scrim').hidden=false;}
-function closeModal(){modal=null;clearInterval(clockTimer);$('#scrim').hidden=true;$('#sheet').innerHTML='';}
+function openModal(html){
+  $('#sheet').innerHTML=html;$('#scrim').hidden=false;
+  if(!navModal){try{history.pushState({v:'modal'},'');navModal=true;}catch(e){}}
+}
+function closeModal(o){
+  o=o||{};
+  modal=null;clearInterval(clockTimer);$('#scrim').hidden=true;$('#sheet').innerHTML='';
+  if(!o.keep&&navModal){
+    navModal=false;
+    if(!o.pop){
+      ignorePops++;
+      try{history.back();setTimeout(function(){ignorePops=0;},700);}catch(e){ignorePops=0;}
+    }
+  }
+}
 
 function openUnit(floor,unit){
   var t=state.tower,k=floor+'|'+unit;
@@ -454,49 +476,93 @@ function submitUnit(go){
   entries.push({id:uid(),tower:modal.tower,floor:modal.floor,unit:modal.unit,petugas:pet,meter:meterRaw,ts:ts,bulan:bln,tahun:thn,status:'draft'});
   settings.petugas=pet;save();
   if(bln!==state.bulan||thn!==state.tahun){state.bulan=bln;state.tahun=thn;renderPeriod();fetchLatest(modal.tower);}
-  var cur={f:modal.floor,u:modal.unit};
-  closeModal();renderUnits();renderPills();
-  toast('Unit '+cur.u+' tersimpan. Kirim lewat tombol di bawah.');
+  var cur={f:modal.floor,u:modal.unit}, nxt=null;
   if(go==='next'){
     var all=[];floorsOf(state.tower).forEach(function(f){unitsOf(state.tower,f).forEach(function(u){all.push([f,u]);});});
-    for(var i=0;i<all.length;i++){if(all[i][0]===cur.f&&all[i][1]===cur.u){if(all[i+1])openUnit(all[i+1][0],all[i+1][1]);break;}}
+    for(var i=0;i<all.length;i++){if(all[i][0]===cur.f&&all[i][1]===cur.u){nxt=all[i+1]||null;break;}}
   }
+  closeModal({keep:!!nxt});renderUnits();renderPills();
+  toast('Unit '+cur.u+' tersimpan. Kirim lewat tombol di bawah.');
+  if(nxt)openUnit(nxt[0],nxt[1]);
 }
 
 /* ====== jaringan ====== */
 function endpoint(q){var u=settings.url.trim();return u+(u.indexOf('?')>-1?'&':'?')+q;}
 function validUrl(){return /^https:\/\/script\.google\.com\//.test(settings.url.trim());}
+/* fetch JSON dengan batas waktu: tidak menggantung di sinyal lemah */
+function fetchJson(url,opts,ms){
+  return new Promise(function(res,rej){
+    var ctl=(typeof AbortController==='function')?new AbortController():null;
+    var o=Object.assign({},opts||{});if(ctl)o.signal=ctl.signal;
+    var done=false,tmo=setTimeout(function(){
+      if(done)return;done=true;
+      if(ctl){try{ctl.abort();}catch(e){}}
+      var e=new Error('Waktu habis');e.timeout=true;rej(e);
+    },ms);
+    fetch(url,o).then(function(r){return r.json();}).then(function(j){
+      if(done)return;done=true;clearTimeout(tmo);res(j);
+    },function(e){
+      if(done)return;done=true;clearTimeout(tmo);rej(e);
+    });
+  });
+}
 function ping(show){
   if(!validUrl()){state.sheet='unknown';renderPills();if(show)toast('Isi alamat Apps Script di Pengaturan');return Promise.resolve();}
-  return fetch(endpoint('action=ping')).then(function(r){return r.json();}).then(function(j){
+  return fetchJson(endpoint('action=ping'),null,15000).then(function(j){
     state.sheet=j&&j.ok?'ok':'err';renderPills();if(show)toast(j&&j.ok?('Terhubung ke file: '+(j.spreadsheet||'Google Sheet')):'Sheet menolak koneksi');
   }).catch(function(){state.sheet='err';renderPills();if(show)toast('Tidak bisa terhubung. Periksa alamat dan izin akses.');});
 }
 function fetchLatest(t){
   if(!validUrl()||!state.online)return;
   var key=lkey(t);
-  fetch(endpoint('action=latest&tower='+encodeURIComponent(t)+'&bulan='+state.bulan+'&tahun='+state.tahun)).then(function(r){return r.json();}).then(function(j){
+  fetchJson(endpoint('action=latest&tower='+encodeURIComponent(t)+'&bulan='+state.bulan+'&tahun='+state.tahun),null,15000).then(function(j){
     if(j&&j.ok){latest[key]={cur:j.cur||{},prev:j.prev||{}};state.sheet='ok';renderPills();if(state.tower===t)renderUnits();}
   }).catch(function(){});
 }
-function sendTower(){
-  var t=state.tower;if(!t||state.sending)return;
+
+/* ====== antrean kirim ulang otomatis ====== */
+function retryList(){return Object.keys(settings.retry||{}).filter(function(t){return settings.retry[t];});}
+function hasDrafts(t){return entries.some(function(e){return e.tower===t&&e.status==='draft';});}
+function markRetry(t,on){
+  if(!settings.retry)settings.retry={};
+  var was=!!settings.retry[t];
+  if(on)settings.retry[t]=1;else delete settings.retry[t];
+  if(was!==!!on)save();
+}
+function isNetErr(err){return !!err&&!err.server&&(err.timeout||err.name==='TypeError'||err.name==='AbortError');}
+function runRetry(){
+  if(state.sending||!state.online||!validUrl())return;
+  retryList().forEach(function(t){if(!hasDrafts(t))markRetry(t,false);});
+  var t=retryList()[0];
+  if(t)sendTower(t,true);
+}
+function sendTower(t,auto){
+  t=t||state.tower;if(!t||state.sending)return;
+  if(!hasDrafts(t)){markRetry(t,false);return;}
+  if(!validUrl()){if(!auto){toast('Isi alamat Apps Script di Pengaturan');openSettings();}return;}
+  if(!state.online){
+    if(!auto){markRetry(t,true);renderPills();if(state.tower)renderUnits();toast('Tidak ada internet. Data aman sebagai draft dan dikirim otomatis saat sinyal kembali.');}
+    return;
+  }
   var drafts=entries.filter(function(e){return e.tower===t&&e.status==='draft';});
-  if(!drafts.length)return;
-  if(!validUrl()){toast('Isi alamat Apps Script di Pengaturan');openSettings();return;}
-  if(!state.online){toast('Tidak ada internet. Data aman sebagai draft.');return;}
-  state.sending=true;renderUnits();
+  state.sending=true;if(state.tower)renderUnits();
   var body=JSON.stringify({tower:t,entries:drafts.map(function(e){var p=periodOf(e);return {id:e.id,floor:e.floor,unit:e.unit,petugas:e.petugas,meter:e.meter,ts:e.ts,bulan:p.m,tahun:p.y};})});
-  fetch(settings.url.trim(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:body})
-    .then(function(r){return r.json();})
+  fetchJson(settings.url.trim(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:body},30000)
     .then(function(j){
-      if(!j||!j.ok)throw new Error((j&&j.error)||'Ditolak');
+      if(!j||!j.ok){var se=new Error((j&&j.error)||'Ditolak');se.server=true;throw se;}
       var now=stamp(new Date()),ids={};drafts.forEach(function(e){ids[e.id]=1;});
       entries.forEach(function(e){if(ids[e.id]){e.status='sent';e.sentAt=now;}});
-      save();state.sheet='ok';toast(typeof j.saved==='number'?(t+': '+j.saved+' data baru masuk ke sheet'+(j.duplicate?', '+j.duplicate+' sudah ada sebelumnya':'')+'.'):(drafts.length+' data '+t+' terkirim ke sheet'));fetchLatest(t);
+      markRetry(t,false);save();state.sheet='ok';
+      toast((auto?'Kirim ulang otomatis berhasil. ':'')+(typeof j.saved==='number'?(t+': '+j.saved+' data baru masuk ke sheet'+(j.duplicate?', '+j.duplicate+' sudah ada sebelumnya':'')+'.'):(drafts.length+' data '+t+' terkirim ke sheet')));
+      fetchLatest(t);
     })
-    .catch(function(err){state.sheet='err';toast('Gagal kirim: '+(err&&err.message?err.message:'periksa koneksi')+'. Data tetap draft.');})
-    .then(function(){state.sending=false;renderUnits();renderPills();});
+    .catch(function(err){
+      var retry=isNetErr(err);
+      state.sheet='err';markRetry(t,retry);
+      var why=err&&err.timeout?'waktu habis (30 detik)':(err&&err.message?err.message:'periksa koneksi');
+      if(!auto||!retry)toast('Gagal kirim: '+why+'. '+(retry?'Data tetap draft, dicoba lagi otomatis saat sinyal kembali.':'Data tetap draft.'));
+    })
+    .then(function(){state.sending=false;if(state.tower)renderUnits();else renderHome();renderPills();});
 }
 
 /* ====== pengaturan & CSV ====== */
@@ -584,14 +650,22 @@ document.addEventListener('submit',function(ev){
   if(ev.target.id==='uForm'){var g=ev.submitter&&ev.submitter.getAttribute('data-go')||goMode;goMode='stay';submitUnit(g);}
   if(ev.target.id==='sForm')saveSettings();
 });
-window.addEventListener('online',function(){state.online=true;renderPills();ping(false);});
+window.addEventListener('online',function(){state.online=true;renderPills();ping(false);setTimeout(runRetry,1500);});
+/* tombol back HP: tutup panel, lalu kembali dari tower ke ringkasan */
+window.addEventListener('popstate',function(){
+  if(ignorePops>0){ignorePops--;return;}
+  if(modal){navModal=false;closeModal({pop:true});return;}
+  if(state.tower){navTower=false;showHome();}
+});
 window.addEventListener('offline',function(){state.online=false;renderPills();});
 window.addEventListener('resize',renderPills);
-document.addEventListener('visibilitychange',function(){if(!document.hidden&&!state.tower)renderHome();});
+document.addEventListener('visibilitychange',function(){if(!document.hidden){if(!state.tower)renderHome();runRetry();}});
 setInterval(function(){if(!state.tower&&!modal)renderHome();},60000);
+setInterval(runRetry,20000);
 
 renderHome();
 ping(false);
+setTimeout(runRetry,2500);
 })();
 </script>
 <style>
@@ -638,4 +712,3 @@ ping(false);
 </script>
 </body>
 </html>
-
